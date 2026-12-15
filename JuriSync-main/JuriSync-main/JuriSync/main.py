@@ -1,13 +1,18 @@
-from flask import Flask, render_template, request, redirect, url_for, flash
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+from flask import Flask, render_template, request, redirect, url_for, flash, jsonify
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 from datetime import datetime
-import groq
 import os
-from flask import jsonify
+from google import genai
+from google.genai import types
 
 app = Flask(__name__)
-groq_client = groq.Groq(api_key=os.environ.get('GROQ_API_KEY'))
+gemini_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
 app.config['SECRET_KEY'] = 'your-secret-key'
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///legal.db'
 db = SQLAlchemy(app)
@@ -428,25 +433,25 @@ def chat():
         return jsonify({'error': 'No message provided'}), 400
 
     try:
-        chat_completion = groq_client.chat.completions.create(
-            model="meta-llama/llama-4-scout-17b-16e-instruct",
-            messages=[
-                {
-                    "role": "system",
-                    "content": "You are a helpful legal assistant. Provide concise and accurate responses."
-                },
-                {
-                    "role": "user",
-                    "content": message
-                }
-            ],
-            temperature=0.5,
-            max_tokens=1000
+        ai_response = gemini_client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=message,
+            config=types.GenerateContentConfig(
+                system_instruction=(
+                    "You are JuriSaathi, a helpful Indian legal assistant. "
+                    "Provide concise, accurate, and easy-to-understand responses based on Indian law. "
+                    "IMPORTANT: Respond strictly in plain text only. Do NOT use any Markdown formatting "
+                    "such as bold (**), italics (*), headings (#), or bullet symbols (* or -). "
+                    "Use simple numbered lists (1., 2., 3.) and clean line breaks instead."
+                ),
+                temperature=0.5,
+                max_output_tokens=1000
+            )
         )
         
-        if chat_completion and chat_completion.choices and len(chat_completion.choices) > 0:
-            response = chat_completion.choices[0].message.content
-            return jsonify({'response': response})
+        if ai_response and ai_response.text:
+            clean_reply = ai_response.text.replace('**', '').replace('###', '').replace('##', '').strip()
+            return jsonify({'response': clean_reply})
         else:
             return jsonify({'error': 'No response from chat model'}), 500
     except Exception as e:
